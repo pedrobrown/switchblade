@@ -547,8 +547,13 @@ priv fn render_launcher(
     let t_s = t_ns.to_f64() / 1000000000.0
     let (cur_h, panel_moving) = view_drive_panel_height(mut vs, if template_form_open(st) || script_output_open(st) || whats_new_open(st) { PANEL_H } else { app_target_panel_height(st) }, options.expand_spring, options, t_s)
     let full_clip = ui.Rect { x: 0.0, y: 0.0, w: PANEL_W, h: cur_h }
-    let eff_glass = if options.mode is ViewMode.Camera { st.panel.glass } else { st.panel.custom_theme.apply_glass(st.panel.glass) }
-    vs.th = if options.mode is ViewMode.Camera { Palette { mode: Theme.Dark, accent: st.overrides.accent } } else { app_effective_palette(st) }
+    let glass = GlassSlots.shown(st.panel.glass_slots, st.panel.glass)
+    let eff_glass = if options.mode is ViewMode.Camera { st.panel.glass } else if st.panel.glass_slots.omarchy.on { glass } else { st.panel.custom_theme.apply_glass(glass) }
+    let om = st.panel.glass_slots.omarchy
+    // The camera's controls sit on video, so they stay in the stock dark colors.
+    vs.th = if options.mode is ViewMode.Camera { Palette { mode: Theme.Dark, accent: st.overrides.accent } }
+        else if om.on { Palette { mode: om.theme(), accent: st.overrides.accent, omarchy: om } }
+        else { app_effective_palette(st) }
     vs.fade = 1.0
     vs.query_caret_x = st.input.query_caret_x
     vs.query_sel_x0 = st.input.query_sel_x0

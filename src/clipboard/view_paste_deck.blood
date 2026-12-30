@@ -309,8 +309,8 @@ priv fn deck_emit_drag_badge(
         let rim_a = if vs.th.mode is Theme.Light { 0.42 } else { 0.52 }
         view_layer_box(
             mut vs, pill, stage_clip, LAYER_OV, 12.0, 1.0,
-            vs.th.mode.signal_row(sig, State.Rest).with_alpha(fill_a),
-            vs.th.mode.signal_row(sig, State.Rest).with_alpha(rim_a),
+            vs.th.signal_row(sig, State.Rest).with_alpha(fill_a),
+            vs.th.signal_row(sig, State.Rest).with_alpha(rim_a),
         )
         view_emit_icon(
             mut vs, ui.Rect { x: pill.x + 9.0, y: pill.y + 5.5, w: 13.0, h: 13.0 },

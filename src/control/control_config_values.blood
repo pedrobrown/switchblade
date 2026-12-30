@@ -69,6 +69,18 @@ priv fn cfg_parse_enum_str(key: str, id: ConfigKey, val: std.json.Value, platfor
     .Err(cfg_enum_err(key, raw, allowed))
 }
 
+/// A font family name: `default`, `omarchy`, or any installed family as fontconfig spells it.
+priv fn cfg_parse_font_family(key: str, val: std.json.Value) -> Result<str, str> {
+    let err = "invalid value for $key: expected default, omarchy, or a font family name of 1..$FONT_FAMILY_MAX bytes"
+    match val {
+        std.json.Value.Str { value } => {
+            if !font_family_valid(value) { return .Err(err) }
+            .Ok(normalize_font_family(value))
+        }
+        _ => .Err(err)
+    }
+}
+
 priv fn cfg_json_list_to_strs(key: str, items: buf<std.json.Value>) -> Result<Vec<str>, str> {
     let out: Vec<str> = Vec.with_capacity(items.len())
     for i: u64 in 0..items.len() {
@@ -299,6 +311,9 @@ priv fn config_set_on_overrides(mut ov: OverrideStore, idx: u64, val: std.json.V
             }
         }
         ConfigKey.UiScale => ov.ui_scale = cfg_parse_enum_str(key, id, val, platform, false)?
+        ConfigKey.UiTheme => ov.ui_theme = cfg_parse_enum_str(key, id, val, platform, false)?
+        ConfigKey.CornerRadius => ov.corner_radius = cfg_parse_enum_str(key, id, val, platform, true)?
+        ConfigKey.FontFamily => ov.font_family = cfg_parse_font_family(key, val)?
         ConfigKey.DefaultPanel => {
             let s = cfg_parse_enum_str(key, id, val, platform, false)?
             ov.labs_focused_search = s == "compact"
@@ -428,6 +443,9 @@ priv fn config_reset_on_overrides(mut ov: OverrideStore, id: ConfigKey, platform
         ConfigKey.Appearance => ov.appearance = AppearanceMode.System
         ConfigKey.Accent => ov.accent = AccentPreset.Sapphire
         ConfigKey.UiScale => ov.ui_scale = "default"
+        ConfigKey.UiTheme => ov.ui_theme = "default"
+        ConfigKey.CornerRadius => ov.corner_radius = "default"
+        ConfigKey.FontFamily => ov.font_family = "default"
         ConfigKey.DefaultPanel => { ov.labs_focused_search = false; ov.labs_focused_search_set = false }
         ConfigKey.AppIcon => ov.app_icon = DEFAULT_APP_ICON
         ConfigKey.AppIconThread => ov.app_icon_blood = false

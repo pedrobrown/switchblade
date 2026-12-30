@@ -35,6 +35,27 @@ priv fn view_glass_tint(th: Theme, alpha: f32) -> ui.Color {
     th.border_row(Border.GlassRim, State.Rest).with_alpha(alpha)
 }
 
+/// The keyboard selection pill's colors and optics, shared by the immediate and `ui.slab` views.
+@derive(Copy)
+priv struct SelectionInk { fill: ui.Color, rim: ui.Color, glow: f32, wash: f32 }
+
+/// In Light mode, dark ink on frosted white needs higher alpha than Dark mode so keyboard selection
+/// always reads clearly above the 1.65% hover wash. An Omarchy theme names its own selection color.
+@budget(max_heap_allocs: 0)
+priv fn selection_ink(th: Palette, glass: GlassConfig) -> SelectionInk {
+    if th.omarchy.on {
+        return SelectionInk { fill: th.surface_row(Surface.Selected, State.Rest).with_alpha(0.90), rim: ui.Color.clear(), glow: 0.0, wash: 0.0 }
+    }
+    let gt = glass_theme(glass)
+    let fill_a: f32 = if gt == Theme.Light { std.num.max(glass.pill_fill * 5.0, 0.048) } else { glass.pill_fill }
+    let rim_a: f32 = if gt == Theme.Light { std.num.max(glass.pill_rim * 3.0, 0.060) } else { glass.pill_rim }
+    SelectionInk {
+        fill: view_glass_tint(gt, fill_a), rim: view_glass_tint(gt, rim_a),
+        glow: if rim_a > 0.01 { 0.007 } else if rim_a > 0.0005 { 0.003 } else { 0.0 },
+        wash: if rim_a > 0.0005 { 0.0025 } else { 0.0 },
+    }
+}
+
 /// Zero-allocation linear Display P3 color for every named glass overlay & accent tint role in theme `th`.
 /// Dark ink over light glass moves luminance far less than light ink over dark glass, so the Light
 /// theme scales the neutral overlay alphas by 3.
@@ -56,7 +77,7 @@ priv fn view_glass_themed(th: Palette, tone: GlassTone) -> ui.Color {
         },
         GlassTone.Control => rim.with_alpha(0.018 * k),
         GlassTone.ControlRim => rim.with_alpha(0.032 * k),
-        GlassTone.ChipActive => rim.with_alpha(0.036 * k),
+        GlassTone.ChipActive => if th.omarchy.on { th.surface(Surface.Selected, State.Rest) } else { rim.with_alpha(0.036 * k) },
         GlassTone.ChipRim => rim.with_alpha(0.060 * k),
         GlassTone.ControlLit => rim.with_alpha(0.075 * k),
         GlassTone.ControlLitRim => rim.with_alpha(0.120 * k),
@@ -317,8 +338,8 @@ priv fn view_emit_icon(
 pub fn view_emit_glass_card(mut vs: LauncherViewState, glass: GlassConfig, backed: bool, radius: f32, full_clip: ui.Rect) {
     let rect = ui.Rect { x: 0.0, y: 0.0, w: PANEL_W, h: full_clip.h }
     if backed {
-        let s = vs.th.surface(Surface.Raised, State.Rest)
-        let back = if vs.th.custom.get(ThemeSlot.Surface) is .Some {
+        let s = vs.th.surface(if vs.th.omarchy.on { Surface.Base } else { Surface.Raised }, State.Rest)
+        let back = if vs.th.omarchy.on || vs.th.custom.get(ThemeSlot.Surface) is .Some {
             s
         } else {
             let y: f32 = 0.2289746 * s.r + 0.6917385 * s.g + 0.0792869 * s.b
@@ -332,14 +353,18 @@ pub fn view_emit_glass_card(mut vs: LauncherViewState, glass: GlassConfig, backe
     if glass_is_builtin(glass.preset) {
         // Dark glass catches light just inside the silhouette. On light glass
         // the outer edge carries the contrast. Both use the preset's own ink.
+        // The edge opposite the rim: white on light glass, black on dark, or the Omarchy background.
+        let counter = if vs.th.omarchy.on { vs.th.surface_row(if vs.th.mode == Theme.Light { Surface.Base } else { Surface.Sunken }, State.Rest) }
+            else if vs.th.mode == Theme.Light { Theme.Dark.border_row(Border.GlassRim, State.Rest) }
+            else { Theme.Light.border_row(Border.GlassRim, State.Rest) }
         let edge = if vs.th.mode == Theme.Light {
             Bevel {
                 outer: rim, outer_top: 1.30, outer_bottom: 1.60,
-                inner: Theme.Dark.border_row(Border.GlassRim, State.Rest).with_alpha(0.55), inner_bottom: 0.36,
+                inner: counter.with_alpha(0.55), inner_bottom: 0.36,
             }
         } else {
             Bevel {
-                outer: Theme.Light.border_row(Border.GlassRim, State.Rest).with_alpha(0.40),
+                outer: counter.with_alpha(0.40),
                 inner: rim, inner_top: 2.05, inner_bottom: 0.98,
             }
         }

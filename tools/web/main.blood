@@ -113,6 +113,7 @@ layer PagePanel: switchblade.Panel needs { Browser } {
     fn origin(_host: switchblade.HostHandle) -> Option<(f32, f32)> { .None }
     fn set_origin(_host: switchblade.HostHandle, _x: f32, _y: f32) -> bool { false }
     fn set_ui_scale(_host: switchblade.HostHandle, _scale_milli: u64) -> bool { false }
+    fn set_ui_font(_host: switchblade.HostHandle, _family: str) -> bool { false }
     fn reload_ui_shaders(_host: switchblade.HostHandle, _msl_src: str) -> bool { false }
     fn ui_shader_reload_status(_host: switchblade.HostHandle) -> switchblade.ShaderReloadStatus { switchblade.ShaderReloadStatus {} }
     fn measure_pt(_host: switchblade.HostHandle, text: str, size_milli: u64, weight: u64) -> f32 {

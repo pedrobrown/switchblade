@@ -1,0 +1,183 @@
+/// Unit tests for the Omarchy theme palette, the derived glass, the `theme`, `corner_radius` and
+/// `font_family` settings, and switching themes under a running panel.
+namespace switchblade
+
+priv const OMT_DARK: str = "# colors
+mode = \"dark\"
+background = \"#060B1E\"
+dark_background = \"#040816\"
+lighter_background = \"#131a3a\"
+foreground = \"#ffcead\"
+muted = '#6d7db6'   # comment
+accent = \"#7d82d9\"
+selection = \"#252e56\"
+green = \"#92a593\"
+yellow = \"#E9BB4F\"
+red = \"#ED5B5A\"
+color9 = \"#zzzzzz\"
+"
+
+priv fn omt_dark() -> OmarchyPalette { OmarchyPalette.parse(OMT_DARK) ?? OmarchyPalette {} }
+
+priv fn omt_install(home: str, text: str) -> bool needs { std.sys.Fs } {
+    let dir = "$home/.local/state/omarchy/current/theme"
+    (try std.sys.Fs.make_dir_all(dir)) is .Ok && (try std.sys.Fs.write("$dir/colors.toml", std.bytes.of_str(text))) is .Ok
+}
+
+test "a theme's colors.toml parses whole or not at all" {
+    let p = omt_dark()
+    assert p.on && !p.light && p.theme() == Theme.Dark
+    assert p.background == 0x060b1e && p.dark_background == 0x040816 && p.lighter_background == 0x131a3a
+    assert p.foreground == 0xffcead && p.muted == 0x6d7db6 && p.accent == 0x7d82d9 && p.selection == 0x252e56
+    assert p.green == 0x92a593 && p.yellow == 0xe9bb4f && p.red == 0xed5b5a
+
+    assert OmarchyPalette.parse("") is .None
+    for key in ["background", "dark_background", "lighter_background", "foreground", "muted", "accent", "selection", "green", "yellow", "red"] {
+        assert OmarchyPalette.parse(std.text.replace(OMT_DARK, "\n$key = ", "\nno_$key = ")) is .None
+    }
+    assert OmarchyPalette.parse(std.text.replace(OMT_DARK, "#ED5B5A", "#ED5B5")) is .None
+    assert OmarchyPalette.parse(std.text.replace(OMT_DARK, "#ED5B5A", "#ED5B5G")) is .None
+    // A table's keys are not the palette's.
+    assert OmarchyPalette.parse("[other]\n${OMT_DARK}") is .None
+}
+
+test "a theme without a mode takes it from its background" {
+    let bare = std.text.replace(OMT_DARK, "mode = \"dark\"\n", "")
+    assert OmarchyPalette.parse(bare) is .Some(d) && !d.light
+    let light = std.text.replace(std.text.replace(bare, "#060B1E", "#FFFCF0"), "#ffcead", "#100F0F")
+    assert OmarchyPalette.parse(light) is .Some(l) && l.light && l.theme() == Theme.Light
+    // A named mode wins over the background.
+    assert OmarchyPalette.parse(std.text.replace(OMT_DARK, "\"dark\"", "\"light\"")) is .Some(n) && n.light
+}
+
+test "Omarchy inks read on the panel and on the selected row" {
+    // Everforest's shape: muted and red are far too close to the background to be text.
+    let p = OmarchyPalette.parse(std.text.replace(std.text.replace(OMT_DARK, "#6d7db6", "#14204a"), "#ED5B5A", "#5a1a20")) ?? OmarchyPalette {}
+    assert p.on && rgb_contrast(p.muted, p.background) < 2.0
+    for ink in [p.ink_quiet, p.ink_accent, p.ink_ok, p.ink_warn, p.ink_danger] {
+        assert rgb_contrast(ink, p.background) >= 4.5 && rgb_contrast(ink, p.selection) >= 3.0
+    }
+    assert rgb_contrast(p.ink_faint, p.background) >= 3.2
+    assert rgb_contrast(p.ink_on_accent, p.accent) >= rgb_contrast(p.foreground, p.accent)
+    // A color that already reads is left as the theme wrote it.
+    assert omt_dark().ink_warn == 0xe9bb4f
+}
+
+test "every palette role takes the theme's color and keeps its own alpha" {
+    let stock = Palette { mode: Theme.Dark }
+    let p = Palette { mode: Theme.Dark, omarchy: omt_dark() }
+    assert p.surface_row(Surface.Base, State.Rest).srgb == 0x060b1e
+    assert p.surface_row(Surface.Sunken, State.Rest).srgb == 0x040816
+    assert p.surface_row(Surface.Popover, State.Rest).srgb == 0x131a3a
+    assert p.surface_row(Surface.Selected, State.Rest).srgb == 0x252e56
+    assert p.surface_row(Surface.AccentSolid, State.Rest).srgb == 0x7d82d9
+    assert p.ink_row(Ink.Title, State.Rest).srgb == 0xffcead
+    assert p.ink_row(Ink.Code { tok: Tok.Str }, State.Rest).srgb == p.ink_row(Ink.Ok, State.Rest).srgb
+    assert p.signal_row(Signal.Danger, State.Rest).srgb == 0xed5b5a && p.signal_row(Signal.Live, State.Rest).srgb == 0x7d82d9
+    for st in [State.Rest, State.Hover, State.Disabled] {
+        assert p.control_row(Control.Tint, st).srgb == 0x7d82d9 && p.control_row(Control.Tint, st).a == stock.control_row(Control.Tint, st).a
+        assert p.border_row(Border.Focus, st).srgb == 0x7d82d9 && p.border_row(Border.Focus, st).a == stock.border_row(Border.Focus, st).a
+        assert p.border_row(Border.GlassRim, st).srgb == 0xffcead && p.border_row(Border.GlassRim, st).a == stock.border_row(Border.GlassRim, st).a
+    }
+    let (r, g, b, _) = p.glyph_rgba(Ink.Text, State.Rest)
+    assert r == 255 && g == 206 && b == 173
+}
+
+test "the drawn glass takes the theme's colors and leaves the user's own alone" {
+    let slots = GlassSlots.new()
+    let g = GlassConfig {}
+    assert GlassSlots.shown(slots, g).fill_r == g.fill_r && slots.corner_radius == PANEL_RADIUS
+    slots.omarchy = omt_dark()
+    let d = GlassSlots.shown(slots, g)
+    assert d.fill_r == 6 && d.fill_g == 11 && d.fill_b == 30 && d.rim_r == 255 && d.rim_g == 206 && d.rim_b == 173
+    assert d.fill_alpha == g.fill_alpha && d.rim_alpha == g.rim_alpha && d.preset == g.preset
+    assert to_ui_glass_knobs(GlassConfig.to_knobs_for(d, slots), 6.0, false).tint_rgb == 0x060b1e
+}
+
+test "theme, corner_radius and font_family normalize and round-trip as TH, CR and FN rows" {
+    assert normalize_ui_theme(" Omarchy ") == "omarchy" && normalize_ui_theme("nord") == "default"
+    assert normalize_corner_radius("0") == "0" && normalize_corner_radius("22") == "22" && normalize_corner_radius("23") == "default"
+    assert normalize_corner_radius("-1") == "default" && normalize_corner_radius("") == "default"
+    assert corner_radius_pt("default") == PANEL_RADIUS && corner_radius_pt("omarchy") == CORNER_FOLLOW_WM && corner_radius_pt("6") == 6.0
+    assert corner_radius_values().len() == 25
+    assert normalize_font_family(" DEFAULT ") == "default" && normalize_font_family(" Fira Code ") == "Fira Code"
+    assert !font_family_valid("a\tb") && !font_family_valid(std.text.repeat("x", FONT_FAMILY_MAX + 1))
+    assert font_family_request("default") == "" && font_family_request("omarchy") == "monospace" && font_family_request("Fira Code") == "Fira Code"
+
+    let plain = OverrideStore.encode_tsv(OverrideStore.new())
+    assert !plain.contains("TH\t") && !plain.contains("CR\t") && !plain.contains("FN\t")
+    let o = OverrideStore.new()
+    o.ui_theme = "omarchy"
+    o.corner_radius = "0"
+    o.font_family = "Fira Code"
+    let tsv = OverrideStore.encode_tsv(o)
+    assert tsv.contains("TH\tomarchy\n") && tsv.contains("CR\t0\n") && tsv.contains("FN\tFira Code\n")
+    let back = OverrideStore.decode_tsv(tsv)
+    assert back.ui_theme == "omarchy" && back.corner_radius == "0" && back.font_family == "Fira Code"
+}
+
+test "config set validates the three look settings and reset restores them" {
+    provide { std.sys.Host, std.os.Libc, AppTest } {
+        let st = test_launcher(ViewMode.Root, true)
+        let vs = LauncherViewState.new()
+        let host = HostHandle { raw: 0 }
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("corner_radius", "0"), 10))
+        assert st.overrides.corner_radius == "0" && st.panel.glass_slots.corner_radius == 0.0
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("corner_radius", "\"omarchy\""), 20))
+        assert st.panel.glass_slots.corner_radius == CORNER_FOLLOW_WM
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("font_family", "\"Fira Code\""), 30))
+        assert st.overrides.font_family == "Fira Code"
+        for bad in [cfg_test_set_req("corner_radius", "23"), cfg_test_set_req("theme", "\"nord\""), cfg_test_set_req("font_family", "\"\""), cfg_test_set_req("font_family", "3")] {
+            assert !ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, bad, 40))
+        }
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, ctl_req_json("config.reset", CtlConfigResetArgs { all: true }), 50))
+        assert st.overrides.corner_radius == "default" && st.overrides.font_family == "default" && st.panel.glass_slots.corner_radius == PANEL_RADIUS
+    }
+}
+
+test "a theme event redraws dark to dark, keeps the last good theme, and never touches the saved glass" {
+    provide { std.sys.Host, std.os.Libc, AppTest } {
+        let home = std.os.temp_dir(std.sys.temp_dir(), "switchblade-omarchy") ?? ""
+        assert home.len() > 0
+        let st = test_launcher(ViewMode.Root, true)
+        let vs = LauncherViewState.new()
+        let host = HostHandle { raw: 0 }
+        st.rt.user_home = home.clone()
+        st.panel.system_dark = true
+        st.panel.glass_slots.theme = Theme.Dark
+        let own = GlassConfig.encode_tsv(st.panel.glass)
+        let ev = ui.HostEvent { a: MENU_OMARCHY_CHANGED, b: 0, ..host_event_zero() }
+        assert host_menu_event(ev) == HostMenuEvent.OmarchyChanged
+
+        assert omt_install(home, OMT_DARK)
+        app_on_omarchy_changed(mut st, host, OMARCHY_THEME)
+        // Not asked for: the event changes nothing.
+        assert !st.panel.glass_slots.omarchy.on
+
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("theme", "\"omarchy\""), 10))
+        assert st.panel.glass_slots.omarchy == omt_dark()
+
+        st.dirty = false
+        assert omt_install(home, std.text.replace(OMT_DARK, "#060B1E", "#101010"))
+        app_on_omarchy_changed(mut st, host, OMARCHY_THEME)
+        assert st.dirty && st.panel.glass_slots.theme == Theme.Dark && st.panel.glass_slots.omarchy.background == 0x101010
+
+        // Half written, then gone.
+        st.dirty = false
+        assert omt_install(home, "background = \"#ffffff\"\n")
+        app_on_omarchy_changed(mut st, host, OMARCHY_THEME)
+        assert !st.dirty && st.panel.glass_slots.omarchy.background == 0x101010
+
+        assert omt_install(home, std.text.replace(std.text.replace(OMT_DARK, "\"dark\"", "\"light\""), "#060B1E", "#FFFCF0"))
+        app_on_omarchy_changed(mut st, host, OMARCHY_THEME)
+        assert st.panel.glass_slots.theme == Theme.Light
+        // The system going dark does not pull a light Omarchy theme with it.
+        app_sync_appearance(mut st, host)
+        assert st.panel.glass_slots.theme == Theme.Light
+
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("theme", "\"default\""), 20))
+        assert !st.panel.glass_slots.omarchy.on && st.panel.glass_slots.theme == Theme.Dark
+        assert GlassConfig.encode_tsv(st.panel.glass) == own
+        let _ = try std.sys.Fs.remove_tree(home)
+    }
+}

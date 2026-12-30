@@ -548,18 +548,6 @@ priv fn app_apply_glass_preset(mut st: LauncherState, host: HostHandle, g: Glass
     st.dirty = true
 }
 
-/// Bring the glass in line with the appearance after the setting or the system changed: a built-in
-/// preset takes its form in the new theme, and a Custom glass stays as it was saved. Nothing is
-/// written: `glass.tsv` names the preset, and a launch resolves it against the appearance again.
-priv fn app_sync_appearance(mut st: LauncherState, host: HostHandle) needs { Panel } {
-    let theme = st.overrides.appearance.theme(st.panel.system_dark)
-    if st.panel.glass_slots.theme == theme { return () }
-    st.panel.glass_slots.theme = theme
-    st.panel.glass = glass_refresh_builtin(st.panel.glass, theme)
-    host_sync_glass(host, st.panel.custom_theme.apply_glass(st.panel.glass), st.panel.glass_slots)
-    st.dirty = true
-}
-
 priv fn app_persist_glass_slot(mut st: LauncherState, host: HostHandle, slot_num: u64, now_ns: u64) needs { AppServices } {
     let slot_ok = save_glass_slot(st.home, st.panel.glass_slots, slot_num, st.panel.glass)
     let cfg_ok = save_glass_config(st.home, st.panel.glass_slots, st.panel.glass)
@@ -705,6 +693,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
             st.panel.system_dark = ev.b != 0
             app_sync_appearance(mut st, host)
         }
+        HostMenuEvent.OmarchyChanged => app_on_omarchy_changed(mut st, host, ev.b)
         HostMenuEvent.StorageReady => app_storage_read(mut st, mut vs, host, now_ns)
         HostMenuEvent.UninstallScanReady => app_uninstall_on_scan_ready(mut st, host)
         HostMenuEvent.UninstallDone => app_uninstall_on_done(mut st, mut vs, host, now_ns)

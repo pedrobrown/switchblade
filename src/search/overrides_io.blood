@@ -157,6 +157,7 @@ pub fn OverrideStore.encode_tsv(o: OverrideStore) -> str {
     if o.app_icon_blood { buf.push_str("Y\t1\n") }
     let scale_slug = normalize_ui_scale(o.ui_scale)
     if scale_slug != "default" { buf.push_str("Z\t$scale_slug\n") }
+    ui_style_encode_tsv(mut buf, o)
     if normalize_opencode_url(o.opencode_url) is .Some(oc_url) {
         if oc_url.len() > 0 && oc_url != OPENCODE_DEFAULT_URL {
             buf.push_str("O\t")
@@ -276,6 +277,9 @@ pub fn OverrideStore.decode_tsv(raw: str) -> OverrideStore {
             }
             "Y" => o.app_icon_blood = c1 == "1"
             "Z" => o.ui_scale = normalize_ui_scale(ov_field(c1, escaped))
+            "TH" => o.ui_theme = normalize_ui_theme(ov_field(c1, escaped))
+            "CR" => o.corner_radius = normalize_corner_radius(ov_field(c1, escaped))
+            "FN" => o.font_family = normalize_font_family(ov_field(c1, escaped))
             "O" => if normalize_opencode_url(ov_field(c1, escaped)) is .Some(u) {
                 o.opencode_url = if u == OPENCODE_DEFAULT_URL { "" } else { u }
             }

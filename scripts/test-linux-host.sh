@@ -224,7 +224,7 @@ run_suite os_linux_test -DSB_UPD_OPT_PREFIX='"/tmp/sb-opt-test/"' \
 run_suite perf_audio_linux_test -DSB_CLIP_WATCH_TEST_HOOK \
   tests/perf_audio_linux_test.c libs/gui2/linux/os_linux.c libs/gui2/linux/os_linux_clip.c \
   libs/gui2/linux/os_linux_scripts_tools.c libs/gui2/linux/text_linux.c \
-  libs/gui2/linux/text_linux_fallback.c libs/gui2/linux/icon_linux.c \
+  libs/gui2/linux/text_linux_family.c libs/gui2/linux/text_linux_fallback.c libs/gui2/linux/icon_linux.c \
   "${TEXT_FLAGS[@]}" "${WL_XCB_FLAGS[@]}" -lpthread -lm
 
 run_suite proc_desktop_linux_test \

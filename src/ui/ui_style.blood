@@ -1,0 +1,75 @@
+/// The three Linux look settings (`theme`, `corner_radius`, `font_family`): their accepted values,
+/// their `overrides.tsv` rows (`TH`, `CR`, `FN`), and what the window host is asked for.
+namespace switchblade
+
+pub const FONT_FAMILY_MAX: u64 = 128
+/// `ui.GlassKnobs.corner_radius` asking the Linux host to follow the compositor's own rounding.
+pub const CORNER_FOLLOW_WM: f32 = -1.0
+
+priv fn normalize_ui_theme(raw: str) -> str {
+    if std.text.lower(std.text.trim(raw)) == "omarchy" { "omarchy" } else { "default" }
+}
+
+/// The whole number of points `raw` names, 0 to 22 (`PANEL_RADIUS`).
+priv fn corner_radius_number(raw: str) -> Option<u64> {
+    let n = (try std.num.parse_u64(raw)).ok() ?? return .None
+    if n <= PANEL_RADIUS.to_u64() { .Some(n) } else { .None }
+}
+
+priv fn normalize_corner_radius(raw: str) -> str {
+    let s = std.text.lower(std.text.trim(raw))
+    if s == "omarchy" { return "omarchy" }
+    match corner_radius_number(s) { .Some(n) => "$n", .None => "default" }
+}
+
+/// Every accepted `corner_radius` value, in picker order.
+priv fn corner_radius_values() -> Vec<str> {
+    let out: Vec<str> = ["default", "omarchy"]
+    for n: u64 in 0..PANEL_RADIUS.to_u64() + 1 { out.push("$n") }
+    out
+}
+
+/// The radius the host clamps every corner to: `PANEL_RADIUS` leaves the stock design alone.
+priv fn corner_radius_pt(raw: str) -> f32 {
+    let s = normalize_corner_radius(raw)
+    if s == "omarchy" { return CORNER_FOLLOW_WM }
+    match corner_radius_number(s) { .Some(n) => n.to_f32(), .None => PANEL_RADIUS }
+}
+
+/// A family name fits one TSV row and holds no control bytes.
+priv fn font_family_valid(raw: str) -> bool {
+    let s = std.text.trim(raw)
+    if s.len() == 0 || s.len() > FONT_FAMILY_MAX { return false }
+    for i: u64 in 0..s.len() {
+        if s.byte(i) < 32u8 || s.byte(i) == 127u8 { return false }
+    }
+    true
+}
+
+priv fn normalize_font_family(raw: str) -> str {
+    if !font_family_valid(raw) { return "default" }
+    let s = std.text.trim(raw)
+    let low = std.text.lower(s)
+    if low == "default" || low == "omarchy" { low } else { s }
+}
+
+/// The family fontconfig resolves for the setting, or empty for the bundled Inter. Omarchy sets its
+/// font as fontconfig's `monospace`.
+priv fn font_family_request(raw: str) -> str {
+    let s = normalize_font_family(raw)
+    if s == "default" { "" } else if s == "omarchy" { "monospace" } else { s }
+}
+
+/// The `TH`, `CR` and `FN` rows, each only when it differs from the default.
+priv fn ui_style_encode_tsv(mut buf: std.bytes.Bytes, o: OverrideStore) {
+    let theme = normalize_ui_theme(o.ui_theme)
+    if theme != "default" { buf.push_str("TH\t$theme\n") }
+    let radius = normalize_corner_radius(o.corner_radius)
+    if radius != "default" { buf.push_str("CR\t$radius\n") }
+    let family = normalize_font_family(o.font_family)
+    if family != "default" {
+        buf.push_str("FN\t")
+        tsv_push_escaped(mut buf, family)
+        buf.push_byte('\n')
+    }
+}

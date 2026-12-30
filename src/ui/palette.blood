@@ -1,6 +1,7 @@
 /// The theme and accent preset every view reads its colors through. The accent-bearing roles (the
 /// solid accent surface, the accent inks, the focus border and every control) come from the accent's
-/// rows in `theme_tables.blood`; every other role reads the theme's own tables.
+/// rows in `theme_tables.blood`; every other role reads the theme's own tables. With an Omarchy theme
+/// on, each role takes that theme's color at the alpha its own row has.
 namespace switchblade
 
 @derive(Copy)
@@ -9,11 +10,13 @@ pub struct Palette {
     pub accent: AccentPreset = AccentPreset.Sapphire
     pub graphite: bool = false
     pub custom: CustomTheme = CustomTheme {}
+    pub omarchy: OmarchyPalette = OmarchyPalette {}
 }
 
 @budget(max_heap_allocs: 0)
 pub fn Palette.surface_row(p: Palette, s: Surface, st: State) -> ColorRow {
-    p.custom.surface_row(p.mode, s, st, p.mode.accent_surface_row(p.accent, s, st))
+    let row = p.custom.surface_row(p.mode, s, st, p.mode.accent_surface_row(p.accent, s, st))
+    if p.omarchy.on { p.omarchy.surface_row(s, row) } else { row }
 }
 
 @budget(max_heap_allocs: 0)
@@ -23,7 +26,8 @@ pub fn Palette.surface(p: Palette, s: Surface, st: State) -> ui.Color {
 
 @budget(max_heap_allocs: 0)
 pub fn Palette.ink_row(p: Palette, i: Ink, st: State) -> ColorRow {
-    p.custom.ink_row(i, st, p.mode.accent_ink_row(p.accent, i, st))
+    let row = p.custom.ink_row(i, st, p.mode.accent_ink_row(p.accent, i, st))
+    if p.omarchy.on { p.omarchy.ink_row(i, row) } else { row }
 }
 
 @budget(max_heap_allocs: 0)
@@ -33,7 +37,8 @@ pub fn Palette.ink_color(p: Palette, i: Ink, st: State, alpha: f32) -> ui.Color 
 
 @budget(max_heap_allocs: 0)
 pub fn Palette.border_row(p: Palette, b: Border, st: State) -> ColorRow {
-    p.custom.border_row(b, st, p.mode.accent_border_row(p.accent, b, st))
+    let row = p.custom.border_row(b, st, p.mode.accent_border_row(p.accent, b, st))
+    if p.omarchy.on { p.omarchy.border_row(b, row) } else { row }
 }
 
 @budget(max_heap_allocs: 0)
@@ -43,7 +48,8 @@ pub fn Palette.border(p: Palette, b: Border, st: State) -> ui.Color {
 
 @budget(max_heap_allocs: 0)
 pub fn Palette.control_row(p: Palette, c: Control, st: State) -> ColorRow {
-    p.custom.control_row(p.mode.accent_control_row(p.accent, c, st))
+    let row = p.custom.control_row(p.mode.accent_control_row(p.accent, c, st))
+    if p.omarchy.on { row_in(row, p.omarchy.accent) } else { row }
 }
 
 @budget(max_heap_allocs: 0)
@@ -52,7 +58,14 @@ pub fn Palette.control(p: Palette, c: Control, st: State) -> ui.Color {
 }
 
 @budget(max_heap_allocs: 0)
+pub fn Palette.signal_row(p: Palette, s: Signal, st: State) -> ColorRow {
+    let row = p.mode.signal_row(s, st)
+    if p.omarchy.on { p.omarchy.signal_row(s, row) } else { row }
+}
+
+@budget(max_heap_allocs: 0)
 pub fn Palette.signal(p: Palette, s: Signal, st: State) -> ui.Color {
+    if p.omarchy.on { return p.signal_row(s, st).to_ui() }
     if !p.custom.has_colors() { return p.mode.signal(s, st) }
     p.custom.signal_row(s, st, p.mode.signal_row(s, st)).to_ui()
 }

@@ -1,0 +1,69 @@
+/// Keeping the panel's look in line with the appearance, the Omarchy theme, and the `theme`,
+/// `corner_radius` and `font_family` settings.
+namespace switchblade
+
+/// `SWITCHBLADE_OMARCHY_*`: what a `MENU_OMARCHY_CHANGED` event says moved.
+priv const OMARCHY_THEME: i32 = 0
+priv const OMARCHY_STYLE: i32 = 1
+
+/// The theme the built-in glass and the inks draw in: Omarchy's own mode while its palette is on,
+/// else the appearance setting's.
+priv fn app_look_theme(st: LauncherState) -> Theme {
+    let om = st.panel.glass_slots.omarchy
+    if om.on { om.theme() } else { st.overrides.appearance.theme(st.panel.system_dark) }
+}
+
+/// Bring the glass in line with the appearance after the setting or the system changed: a built-in
+/// preset takes its form in the new theme, and a Custom glass stays as it was saved. Nothing is
+/// written: `glass.tsv` names the preset, and a launch resolves it against the appearance again.
+priv fn app_sync_appearance(mut st: LauncherState, host: HostHandle) needs { Panel } {
+    if st.panel.glass_slots.theme != app_look_theme(st) { app_apply_look(mut st, host) }
+}
+
+/// Resolve the glass again and hand it to the window, whether or not Dark and Light changed.
+priv fn app_apply_look(mut st: LauncherState, host: HostHandle) needs { Panel } {
+    let theme = app_look_theme(st)
+    st.panel.glass_slots.theme = theme
+    st.panel.glass = glass_refresh_builtin(st.panel.glass, theme)
+    host_sync_glass(host, st.panel.glass, st.panel.glass_slots)
+    st.dirty = true
+}
+
+/// Turn the Omarchy palette on or off with `found`, the theme just read. A theme that can't be used
+/// leaves the last good one up. True when the palette is different now.
+priv fn app_take_omarchy(mut st: LauncherState, found: Option<OmarchyPalette>) -> bool {
+    let was = st.panel.glass_slots.omarchy
+    let next = if st.overrides.ui_theme != "omarchy" { OmarchyPalette {} } else { found ?? was }
+    st.panel.glass_slots.omarchy = next
+    next != was
+}
+
+/// Read the current Omarchy theme if the setting follows it, and redraw in it.
+priv fn app_sync_omarchy(mut st: LauncherState, host: HostHandle) needs { Panel, std.sys.Fs } {
+    let found = if st.overrides.ui_theme == "omarchy" { omarchy_load(st_user_home(st)) } else { Option<OmarchyPalette>.None }
+    if app_take_omarchy(mut st, found) { app_apply_look(mut st, host) }
+}
+
+priv fn app_sync_corner_radius(mut st: LauncherState, host: HostHandle) needs { Panel } {
+    st.panel.glass_slots.corner_radius = corner_radius_pt(st.overrides.corner_radius)
+    host_sync_glass(host, st.panel.glass, st.panel.glass_slots)
+    st.dirty = true
+}
+
+/// Hand the interface font to the window and measure the text that is already typed in it.
+priv fn app_sync_font_family(mut st: LauncherState, host: HostHandle) needs { Panel } {
+    let _ = host_set_ui_font(host, font_family_request(st.overrides.font_family))
+    app_remeasure_text(mut st, host)
+}
+
+priv fn app_remeasure_text(mut st: LauncherState, host: HostHandle) needs { Panel } {
+    app_sync_query_metrics(mut st, host)
+    if st.overlay.actions.open { st.overlay.actions.query_w = host_measure_pt(host, st.overlay.actions.query, 200) }
+    st.dirty = true
+}
+
+/// The desktop changed under the panel: its Omarchy theme, or its font or rounding.
+priv fn app_on_omarchy_changed(mut st: LauncherState, host: HostHandle, what: i32) needs { Panel, std.sys.Fs } {
+    if what == OMARCHY_THEME { app_sync_omarchy(mut st, host) }
+    if what == OMARCHY_STYLE { app_remeasure_text(mut st, host) }
+}

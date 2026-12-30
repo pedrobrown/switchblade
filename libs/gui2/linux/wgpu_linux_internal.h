@@ -98,6 +98,8 @@ struct Gui2LinuxGpu {
     uint32_t             frame_ix;
     bool                 headless;
     bool                 light_bg;
+    float                backing[3];   // linear P3, behind the glass card
+    float                corner_limit; // points; SB_STYLE_RADIUS_STOCK leaves every radius alone
     bool                 surface_configured;
 
     Gui2LinuxText       *text;

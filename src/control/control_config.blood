@@ -73,7 +73,7 @@ priv enum ConfigStoreKind { Overrides, Glass, Gif, LoginItem, ReadOnly }
 @derive(Eq, Copy)
 priv enum ConfigKey {
     LaunchAtLogin, MenuBarIcon, DockIcon, MeetingNotifications, DefaultCurrency, EmojiSkinTone, WindowGaps, AlmostMaximizeSize, WindowCycling, ScreenSharePrivate, AutoUpdates,
-    Appearance, Accent, UiScale, DefaultPanel, AppIcon, AppIconThread, GlassPreset, GlassBackdrop,
+    Appearance, Accent, UiScale, UiTheme, CornerRadius, FontFamily, DefaultPanel, AppIcon, AppIconThread, GlassPreset, GlassBackdrop,
     SearchFiles, SearchFileIncludeFolders, SearchFileIgnorePatterns, SearchClipboard, SearchHideRowTypes, SearchInlineAutocomplete, SearchFallbacks,
     SummonHotkey, CmdTabSwitcher, HyperkeyEnabled, HyperkeyKey, HyperkeyShift, HyperkeyQuickPress, HotkeyToggleVisibility,
     SnippetsAutoExpand,
@@ -94,9 +94,9 @@ priv struct ConfigSpec {
     desc: str
 }
 
-priv const CONFIG_SPEC_COUNT: u64 = 51
+priv const CONFIG_SPEC_COUNT: u64 = 54
 
-priv const CONFIG_SPECS: [ConfigSpec; 51] = [
+priv const CONFIG_SPECS: [ConfigSpec; 54] = [
     ConfigSpec { id: ConfigKey.LaunchAtLogin, key: "launch_at_login", kind: ConfigType.Bool, store: ConfigStoreKind.LoginItem, platform: "macos,windows", desc: "Start Switchblade automatically when you sign in." },
     ConfigSpec { id: ConfigKey.MenuBarIcon, key: "menu_bar_icon", kind: ConfigType.Bool, store: ConfigStoreKind.Overrides, platform: "macos,windows", desc: "Show the menu bar or system tray icon." },
     ConfigSpec { id: ConfigKey.DockIcon, key: "dock_icon", kind: ConfigType.Bool, store: ConfigStoreKind.Overrides, platform: "macos", desc: "Show Switchblade in the macOS Dock." },
@@ -112,6 +112,9 @@ priv const CONFIG_SPECS: [ConfigSpec; 51] = [
     ConfigSpec { id: ConfigKey.Appearance, key: "appearance", kind: ConfigType.Enum, store: ConfigStoreKind.Overrides, platform: "", desc: "Color theme for the launcher panel." },
     ConfigSpec { id: ConfigKey.Accent, key: "accent", kind: ConfigType.Enum, store: ConfigStoreKind.Overrides, platform: "", desc: "Accent color preset." },
     ConfigSpec { id: ConfigKey.UiScale, key: "ui_scale", kind: ConfigType.Enum, store: ConfigStoreKind.Overrides, platform: "", desc: "Interface size preset (90%, 100%, 115%, or 130%)." },
+    ConfigSpec { id: ConfigKey.UiTheme, key: "theme", kind: ConfigType.Enum, store: ConfigStoreKind.Overrides, platform: "linux", desc: "Color source: default follows appearance and accent; omarchy follows the current Omarchy theme live." },
+    ConfigSpec { id: ConfigKey.CornerRadius, key: "corner_radius", kind: ConfigType.Enum, store: ConfigStoreKind.Overrides, platform: "linux", desc: "Largest corner radius in points, 0 (square) to 22; default keeps the stock corners and omarchy follows Hyprland's rounding." },
+    ConfigSpec { id: ConfigKey.FontFamily, key: "font_family", kind: ConfigType.String, store: ConfigStoreKind.Overrides, platform: "linux", desc: "Interface font: default (Inter), omarchy (the system monospace font), or an installed font family name." },
     ConfigSpec { id: ConfigKey.DefaultPanel, key: "default_panel", kind: ConfigType.Enum, store: ConfigStoreKind.Overrides, platform: "", desc: "Initial panel height when opened with an empty query." },
     ConfigSpec { id: ConfigKey.AppIcon, key: "app_icon", kind: ConfigType.Enum, store: ConfigStoreKind.Overrides, platform: "macos,windows", desc: "App icon finish." },
     ConfigSpec { id: ConfigKey.AppIconThread, key: "app_icon_thread", kind: ConfigType.Bool, store: ConfigStoreKind.Overrides, platform: "macos,windows", desc: "Show the Thread accent variant on Vamp and Velvet." },
@@ -207,6 +210,8 @@ priv fn config_allowed(id: ConfigKey, platform: Platform) -> Vec<str> {
         ConfigKey.Appearance => ["system", "dark", "light"]
         ConfigKey.Accent => ["sapphire", "monochrome", "copper", "teal"]
         ConfigKey.UiScale => ["small", "default", "large", "xlarge"]
+        ConfigKey.UiTheme => ["default", "omarchy"]
+        ConfigKey.CornerRadius => corner_radius_values()
         ConfigKey.DefaultPanel => ["expanded", "compact"]
         ConfigKey.AppIcon => ["vamp", "velvet", "comb", "spork", "bubble-wand", "tulip"]
         ConfigKey.GlassPreset => ["mist", "dusk", "obsidian", "carbon", "solid"]
@@ -310,6 +315,9 @@ priv fn config_value_json(id: ConfigKey, snap: ConfigSnapshot) -> str {
         ConfigKey.Appearance => jstr(cfg_appearance_slug(ov.appearance))
         ConfigKey.Accent => jstr(cfg_accent_slug(ov.accent))
         ConfigKey.UiScale => jstr(normalize_ui_scale(ov.ui_scale))
+        ConfigKey.UiTheme => jstr(normalize_ui_theme(ov.ui_theme))
+        ConfigKey.CornerRadius => jstr(normalize_corner_radius(ov.corner_radius))
+        ConfigKey.FontFamily => jstr(normalize_font_family(ov.font_family))
         ConfigKey.DefaultPanel => jstr(if ov.labs_focused_search { "compact" } else { "expanded" })
         ConfigKey.AppIcon => jstr(normalize_app_icon(ov.app_icon))
         ConfigKey.AppIconThread => jbool(ov.app_icon_blood)
@@ -367,7 +375,7 @@ priv fn config_default_json(id: ConfigKey, platform: Platform) -> str {
         ConfigKey.WindowCycling => "\"sizes\""
         ConfigKey.Appearance => "\"system\""
         ConfigKey.Accent => "\"sapphire\""
-        ConfigKey.UiScale => "\"default\""
+        ConfigKey.UiScale | ConfigKey.UiTheme | ConfigKey.CornerRadius | ConfigKey.FontFamily => "\"default\""
         ConfigKey.DefaultPanel => "\"expanded\""
         ConfigKey.AppIcon => jstr(DEFAULT_APP_ICON)
         ConfigKey.GlassPreset => "\"dusk\""

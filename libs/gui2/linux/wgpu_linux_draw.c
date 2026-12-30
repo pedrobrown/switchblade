@@ -1,6 +1,7 @@
 // Per-frame Linux wgpu-native rendering: uploads, 3-pass draw, frosted blur, and present.
 #define _GNU_SOURCE
 #include "wgpu_linux_internal.h"
+#include "omarchy_linux.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,31 @@ static uint64_t now_us(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000uLL + (uint64_t)ts.tv_nsec / 1000uLL;
+}
+
+static float srgb8_to_linear(uint32_t c) {
+    float x = (float)(c & 255u) / 255.0f;
+    return (x <= 0.04045f) ? (x / 12.92f) : powf((x + 0.055f) / 1.055f, 2.4f);
+}
+
+void gui2_linux_gpu_set_look(Gui2LinuxGpu *g, uint32_t tint_rgb, bool light, float corner_limit) {
+    if (!g) return;
+    float r = srgb8_to_linear(tint_rgb >> 16), gr = srgb8_to_linear(tint_rgb >> 8), b = srgb8_to_linear(tint_rgb);
+    // The sRGB to linear P3 matrix every quad color goes through (color_from_linear_srgb).
+    g->backing[0] = 0.8224620f * r + 0.1775380f * gr;
+    g->backing[1] = 0.0331942f * r + 0.9668058f * gr;
+    g->backing[2] = 0.0170826f * r + 0.0723974f * gr + 0.9105199f * b;
+    g->light_bg = light;
+    g->corner_limit = fminf(fmaxf(corner_limit, 0.0f), SB_STYLE_RADIUS_STOCK);
+}
+
+// Copy one quad for drawing with its corners held to the limit. Weather scenes (kind 8) carry sky
+// data in `radii`.
+static void put_quad(Gui2LinuxGpu *g, uint32_t *n, const QuadInst *q) {
+    QuadInst *d = &g->quad_scratch[(*n)++];
+    *d = *q;
+    if (!sb_style_radii_clamp(q->kind == 8u, g->corner_limit)) return;
+    for (int c = 0; c < 4; c++) d->radii[c] = (_Float16)fminf((float)d->radii[c], g->corner_limit);
 }
 
 static void submit_and_release(WGPUQueue queue, WGPUCommandEncoder enc) {
@@ -165,6 +191,8 @@ uint64_t gui2_linux_gpu_resolve_thumb(
         g->thumbs = sb_thumb_create(&ops, g->headless, SB_THUMB_MAX_BYTES);
         if (!g->thumbs) return 0u;
     }
+    uint64_t limit = (uint64_t)(g->corner_limit * 16.0f);
+    if (g->corner_limit < SB_STYLE_RADIUS_STOCK && radius_milli > limit) radius_milli = limit;
     return sb_thumb_resolve(g->thumbs, kind, spec, spec_len, w_pt_milli, h_pt_milli, radius_milli, scale);
 }
 
@@ -290,6 +318,12 @@ uint64_t gui2_linux_gpu_render(
 
     uint32_t frame_clips = clips ? (uint32_t)(clip_count < UI_CLIP_CAP ? clip_count : UI_CLIP_CAP) : 0;
     if (frame_clips) memcpy(g->clip_scratch, clips, (size_t)frame_clips * sizeof(ClipRect));
+    for (uint32_t i = 0; i < frame_clips; i++) {
+        // A clip whose last radius is -1 is a fade mask: its others are not corners.
+        ClipRect *c = &g->clip_scratch[i];
+        if (!sb_style_radii_clamp(c->radii[3] == -1.0f, g->corner_limit)) continue;
+        for (int k = 0; k < 4; k++) c->radii[k] = fminf(c->radii[k], g->corner_limit);
+    }
 
     // Storage normally emits base strokes followed by overlays. Only repack
     // mixed layers or invalid clips; never let a frame index reach a run.
@@ -342,29 +376,28 @@ uint64_t gui2_linux_gpu_render(
         bg.rect = (blood_f32x4){ 0.0f, 0.0f, (float)g->width_pt, (float)g->height_pt };
         bg.kind = 0u;
         bg.flags = 2u; // PANEL_CORNER continuous curve, matching PANEL_RADIUS (22 pt) glass card
-        bg.radii = (blood_f16x4){ (_Float16)22.0f, (_Float16)22.0f, (_Float16)22.0f, (_Float16)22.0f };
-        if (g->light_bg) {
-            bg.fill = (blood_f16x4){ (_Float16)0.84f, (_Float16)0.85f, (_Float16)0.87f, (_Float16)0.96f };
-        } else {
-            bg.fill = (blood_f16x4){ (_Float16)0.011f, (_Float16)0.012f, (_Float16)0.014f, (_Float16)0.95f };
-        }
-        g->quad_scratch[qn++] = bg;
+        _Float16 rad = (_Float16)SB_STYLE_RADIUS_STOCK;
+        bg.radii = (blood_f16x4){ rad, rad, rad, rad };
+        float a = g->light_bg ? 0.96f : 0.95f; // fills are premultiplied
+        bg.fill = (blood_f16x4){ (_Float16)(g->backing[0] * a), (_Float16)(g->backing[1] * a),
+                                 (_Float16)(g->backing[2] * a), (_Float16)a };
+        put_quad(g, &qn, &bg);
     }
     for (uint32_t i = 0; i < quad_count && qn < MAX_QUADS; i++) {
         if (!inst_clip_ok(quads[i].flags, frame_clips)) continue;
-        if ((quads[i].kind <= 6u || quads[i].kind == 8u) && (quads[i].flags & 12u) == 0u) g->quad_scratch[qn++] = quads[i];
+        if ((quads[i].kind <= 6u || quads[i].kind == 8u) && (quads[i].flags & 12u) == 0u) put_quad(g, &qn, &quads[i]);
     }
     uint32_t base_q_count = qn;
     uint32_t hud_q_start = qn;
     for (uint32_t i = 0; i < quad_count && qn < MAX_QUADS; i++) {
         if (!inst_clip_ok(quads[i].flags, frame_clips)) continue;
-        if ((quads[i].kind <= 6u || quads[i].kind == 8u) && (quads[i].flags & 12u) == 8u) g->quad_scratch[qn++] = quads[i];
+        if ((quads[i].kind <= 6u || quads[i].kind == 8u) && (quads[i].flags & 12u) == 8u) put_quad(g, &qn, &quads[i]);
     }
     uint32_t hud_q_count = qn - hud_q_start;
     uint32_t ov_q_start = qn;
     for (uint32_t i = 0; i < quad_count && qn < MAX_QUADS; i++) {
         if (!inst_clip_ok(quads[i].flags, frame_clips)) continue;
-        if ((quads[i].flags & 4u) != 0u) g->quad_scratch[qn++] = quads[i];
+        if ((quads[i].flags & 4u) != 0u) put_quad(g, &qn, &quads[i]);
     }
     uint32_t ov_q_count = qn - ov_q_start;
 
@@ -467,9 +500,7 @@ uint64_t gui2_linux_gpu_render(
     // CLI PNGs preview the glass backdrop. Raw offscreen frames preserve alpha.
     WGPUColor clear_col = !preview_backdrop
         ? (WGPUColor){ 0.0, 0.0, 0.0, 0.0 }        // transparent corners on Wayland/X11 compositors
-        : (g->light_bg
-            ? (WGPUColor){ 0.875, 0.882, 0.896, 1.0 }
-            : (WGPUColor){ 0.011, 0.012, 0.014, 1.0 });
+        : (WGPUColor){ g->backing[0], g->backing[1], g->backing[2], 1.0 };
 
     WGPUCommandEncoder enc = wgpuDeviceCreateCommandEncoder(g->device, NULL);
     {

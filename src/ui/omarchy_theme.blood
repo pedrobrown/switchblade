@@ -1,0 +1,220 @@
+/// The current Omarchy theme as a palette: reading its `colors.toml`, choosing readable inks from it,
+/// and laying its colors over the design system's own roles, each keeping that role's alpha.
+namespace switchblade
+
+/// Colors are packed 0xRRGGBB sRGB. `on` is false whenever the stock tables draw the panel.
+@derive(Eq, Copy)
+pub struct OmarchyPalette {
+    pub on: bool = false
+    pub light: bool = false
+    pub background: u32 = 0
+    pub dark_background: u32 = 0
+    pub lighter_background: u32 = 0
+    pub foreground: u32 = 0
+    pub muted: u32 = 0
+    pub accent: u32 = 0
+    pub selection: u32 = 0
+    pub green: u32 = 0
+    pub yellow: u32 = 0
+    pub red: u32 = 0
+    /// Text forms of the colors above, moved toward the foreground until they read. A theme's
+    /// `muted` is a border shade: on most of them it sits near 2:1 on the background.
+    pub ink_quiet: u32 = 0
+    pub ink_faint: u32 = 0
+    pub ink_accent: u32 = 0
+    pub ink_ok: u32 = 0
+    pub ink_warn: u32 = 0
+    pub ink_danger: u32 = 0
+    pub ink_on_accent: u32 = 0
+}
+
+/// `#rrggbb`, either case.
+priv fn omarchy_hex(s: str) -> Option<u32> {
+    if s.len() != 7 || s.byte(0) != '#' { return .None }
+    let v: u32 = 0
+    for i: u64 in 1..7 {
+        let b = s.byte(i)
+        let d = if b >= '0' && b <= '9' { b - '0' }
+            else if b >= 'a' && b <= 'f' { b - 'a' + 10u8 }
+            else if b >= 'A' && b <= 'F' { b - 'A' + 10u8 }
+            else { return .None }
+        v = v * 16 + d.to_u32()
+    }
+    .Some(v)
+}
+
+/// The quoted value of one `key = "value"` line, whatever follows the closing quote.
+priv fn omarchy_line(line: str) -> Option<(str, str)> {
+    let eq = (try std.text.find(line, "=")).ok() ?? return .None
+    let key = std.text.trim(line[0..eq])
+    let rest = std.text.trim(line[eq + 1..line.len()])
+    if key.len() == 0 || rest.len() < 2 { return .None }
+    let q = rest.byte(0)
+    if q != '"' && q != '\'' { return .None }
+    for i: u64 in 1..rest.len() {
+        if rest.byte(i) == q { return .Some((key, rest[1..i].clone())) }
+    }
+    .None
+}
+
+@budget(max_heap_allocs: 0)
+priv fn rgb_luminance(rgb: u32) -> f32 {
+    0.2126 * srgb_u8_to_linear(((rgb >> 16) & 255).to_u8())
+        + 0.7152 * srgb_u8_to_linear(((rgb >> 8) & 255).to_u8())
+        + 0.0722 * srgb_u8_to_linear((rgb & 255).to_u8())
+}
+
+/// WCAG contrast ratio of two colors, 1 to 21.
+@budget(max_heap_allocs: 0)
+priv fn rgb_contrast(a: u32, b: u32) -> f32 {
+    let (ya, yb) = (rgb_luminance(a), rgb_luminance(b))
+    (std.num.max(ya, yb) + 0.05) / (std.num.min(ya, yb) + 0.05)
+}
+
+/// `a` moved `t` of the way to `b`, channel by channel in sRGB.
+@budget(max_heap_allocs: 0)
+priv fn rgb_mix(a: u32, b: u32, t: f32) -> u32 {
+    let out: u32 = 0
+    for i: u32 in 0..3 {
+        let sh = 16 - i * 8
+        let (ca, cb) = (((a >> sh) & 255).to_f32(), ((b >> sh) & 255).to_f32())
+        out = out | (((ca + (cb - ca) * t + 0.5).to_u32() & 255) << sh)
+    }
+    out
+}
+
+/// `ink` moved toward `fg` just far enough to reach `on_bg`:1 over the panel and `on_sel`:1 over the
+/// selected row.
+priv fn readable_ink(ink: u32, fg: u32, bg: u32, sel: u32, on_bg: f32, on_sel: f32) -> u32 {
+    for i: u64 in 0..20 {
+        let c = rgb_mix(ink, fg, i.to_f32() / 20.0)
+        if rgb_contrast(c, bg) >= on_bg && rgb_contrast(c, sel) >= on_sel { return c }
+    }
+    fg
+}
+
+/// Parse a theme's `colors.toml`. None when any color is missing or malformed: half a theme over the
+/// stock one is worse than either. A theme that names no `mode` is light when its background is.
+pub fn OmarchyPalette.parse(text: str) -> Option<OmarchyPalette> {
+    let p = OmarchyPalette { on: true }
+    let seen: u32 = 0
+    let mode = ""
+    for raw in std.text.split(text, "\n") {
+        let line = std.text.trim(raw)
+        if line.len() == 0 || line.byte(0) == '#' { continue }
+        // Only the top-level keys are the palette.
+        if line.byte(0) == '[' { break }
+        let (key, val) = omarchy_line(line) ?? continue
+        if key == "mode" { mode = std.text.lower(val); continue }
+        let ix: u32 = match key {
+            "background" => 0
+            "dark_background" => 1
+            "lighter_background" => 2
+            "foreground" => 3
+            "muted" => 4
+            "accent" => 5
+            "selection" => 6
+            "green" => 7
+            "yellow" => 8
+            "red" => 9
+            _ => continue
+        }
+        let c = omarchy_hex(val) ?? return .None
+        match ix {
+            0 => p.background = c
+            1 => p.dark_background = c
+            2 => p.lighter_background = c
+            3 => p.foreground = c
+            4 => p.muted = c
+            5 => p.accent = c
+            6 => p.selection = c
+            7 => p.green = c
+            8 => p.yellow = c
+            _ => p.red = c
+        }
+        seen = seen | (1 << ix)
+    }
+    if seen != 1023 { return .None }
+    p.light = if mode == "light" { true } else if mode == "dark" { false } else { rgb_luminance(p.background) > 0.5 }
+    let (fg, bg, sel) = (p.foreground, p.background, p.selection)
+    p.ink_quiet = readable_ink(p.muted, fg, bg, sel, 4.5, 3.0)
+    p.ink_faint = readable_ink(p.muted, fg, bg, sel, 3.2, 2.2)
+    p.ink_accent = readable_ink(p.accent, fg, bg, sel, 4.5, 3.0)
+    p.ink_ok = readable_ink(p.green, fg, bg, sel, 4.5, 3.0)
+    p.ink_warn = readable_ink(p.yellow, fg, bg, sel, 4.5, 3.0)
+    p.ink_danger = readable_ink(p.red, fg, bg, sel, 4.5, 3.0)
+    p.ink_on_accent = if rgb_contrast(bg, p.accent) >= rgb_contrast(fg, p.accent) { bg } else { fg }
+    .Some(p)
+}
+
+/// The theme in force under `home`, or None when there is none to read.
+pub fn omarchy_load(home: str) -> Option<OmarchyPalette> needs { std.sys.Fs } {
+    if home.len() == 0 { return .None }
+    OmarchyPalette.parse(std.sys.Fs.read_text("$home/.local/state/omarchy/current/theme/colors.toml") ?? "")
+}
+
+@budget(max_heap_allocs: 0)
+pub fn OmarchyPalette.theme(p: OmarchyPalette) -> Theme { if p.light { Theme.Light } else { Theme.Dark } }
+
+/// `row` in color `rgb`, keeping its alpha. Only what the panel draws from is recolored: the OKLCH and
+/// terminal fields still describe the stock color.
+@budget(max_heap_allocs: 0)
+priv fn row_in(row: ColorRow, rgb: u32) -> ColorRow {
+    let c = color_from_srgb_u8(((rgb >> 16) & 255).to_u8(), ((rgb >> 8) & 255).to_u8(), (rgb & 255).to_u8(), row.a)
+    ColorRow { p3_r: c.r, p3_g: c.g, p3_b: c.b, srgb: rgb, ..row }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn OmarchyPalette.surface_row(p: OmarchyPalette, s: Surface, row: ColorRow) -> ColorRow {
+    row_in(row, match s {
+        Surface.Inherit | Surface.Base => p.background
+        Surface.Sunken => p.dark_background
+        Surface.Raised | Surface.Overlay | Surface.Popover | Surface.Keycap => p.lighter_background
+        Surface.Selected => p.selection
+        Surface.AccentSolid => p.accent
+    })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn OmarchyPalette.ink_row(p: OmarchyPalette, i: Ink, row: ColorRow) -> ColorRow {
+    row_in(row, match i {
+        Ink.Title | Ink.Text => p.foreground
+        Ink.Quiet => p.ink_quiet
+        Ink.Faint => p.ink_faint
+        Ink.OnAccent => p.ink_on_accent
+        Ink.Accent | Ink.AccentSoft | Ink.Link => p.ink_accent
+        Ink.Ok => p.ink_ok
+        Ink.Warn => p.ink_warn
+        Ink.Danger => p.ink_danger
+        Ink.Code { tok } => return p.ink_row(tok.ink(), row)
+    })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn OmarchyPalette.border_row(p: OmarchyPalette, b: Border, row: ColorRow) -> ColorRow {
+    row_in(row, if b == Border.Focus { p.accent } else { p.foreground })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn OmarchyPalette.signal_row(p: OmarchyPalette, s: Signal, row: ColorRow) -> ColorRow {
+    row_in(row, match s {
+        Signal.Ok => p.green
+        Signal.Warn => p.yellow
+        Signal.Danger => p.red
+        Signal.Live => p.accent
+        Signal.Halo => p.background
+    })
+}
+
+/// The glass drawn on screen for the user's own `g`: its density and rim strength in the Omarchy
+/// theme's colors. Never store or save the result, because `glass.tsv` belongs to `g`.
+@budget(max_heap_allocs: 0)
+pub fn GlassSlots.shown(slots: GlassSlots, g: GlassConfig) -> GlassConfig {
+    let p = slots.omarchy
+    if !p.on { return g }
+    GlassConfig {
+        fill_r: ((p.background >> 16) & 255).to_u8(), fill_g: ((p.background >> 8) & 255).to_u8(), fill_b: (p.background & 255).to_u8(),
+        rim_r: ((p.foreground >> 16) & 255).to_u8(), rim_g: ((p.foreground >> 8) & 255).to_u8(), rim_b: (p.foreground & 255).to_u8(),
+        ..g
+    }
+}

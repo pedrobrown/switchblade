@@ -12,6 +12,7 @@
 #include "icon_linux_rsvg.h"
 #include "shell_linux_display_util.h"
 #include "shell_linux_wayland_proto.h"
+#include "text_linux_family.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -19,7 +20,9 @@
 #include <string.h>
 #include <unistd.h>
 
-// Stub so icon_linux_render.c links standalone without os_linux_apps.c.
+// Stubs so icon_linux_render.c links standalone without text_linux_family.c and os_linux_apps.c.
+void sb_text_family_drawn(char *out, size_t cap) { snprintf(out, cap, "%s", "Inter"); }
+
 bool gui2_linux_find_desktop_icon(const char *desktop_path, char *out, uint64_t out_sz) {
     (void)desktop_path; (void)out; (void)out_sz;
     return false;

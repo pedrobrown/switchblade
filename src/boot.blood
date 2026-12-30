@@ -241,7 +241,9 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
     }
     let glass_slots = load_glass_slots(home, offscreen)
     let system_dark = offscreen || host_system_is_dark()
-    glass_slots.theme = overrides.appearance.theme(system_dark)
+    glass_slots.corner_radius = corner_radius_pt(overrides.corner_radius)
+    if overrides.ui_theme == "omarchy" { glass_slots.omarchy = omarchy_load(user_home) ?? OmarchyPalette {} }
+    glass_slots.theme = if glass_slots.omarchy.on { glass_slots.omarchy.theme() } else { overrides.appearance.theme(system_dark) }
     let glass = load_glass_config(home, options.glass_preset, mut glass_slots, offscreen)
     if glass_slots.config_read_failed {
         app_log(mut boot_logs, "switchblade: could not read glass.tsv; leaving file untouched")
@@ -416,6 +418,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
     }
     if !offscreen && !early_quit {
         let _ = host_set_ui_scale(host, ui_scale_milli(st.overrides.ui_scale))
+        let _ = host_set_ui_font(host, font_family_request(st.overrides.font_family))
         app_oc_init(mut st, host)
         st.panel.ax_trusted = !st.platform.is_macos() || host_ax_is_trusted()
         app_sync_snippet_expander(st, host)

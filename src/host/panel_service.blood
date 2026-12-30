@@ -22,6 +22,7 @@ pub service Panel {
     fn origin(host: HostHandle) -> Option<(f32, f32)>
     fn set_origin(host: HostHandle, x: f32, y: f32) -> bool
     fn set_ui_scale(host: HostHandle, scale_milli: u64) -> bool
+    fn set_ui_font(host: HostHandle, family: str) -> bool
     fn reload_ui_shaders(host: HostHandle, msl_src: str) -> bool
     fn ui_shader_reload_status(host: HostHandle) -> ShaderReloadStatus
     fn measure_pt(host: HostHandle, text: str, size_milli: u64, weight: u64) -> f32
@@ -110,7 +111,10 @@ pub layer Panel.Live: Panel needs { ui.WindowHost, switchblade_host.DesktopHost 
         let knobs: Vec<switchblade_host.SwitchbladeGlassKnobs> = [GlassConfig.to_knobs_for(g, slots)]
         // UI first: on Windows the host then applies the explicit DWM backdrop last, after the shell's
         // own Mica/Acrylic default; macOS only mirrors the knobs into its native HUD here.
-        let ui_knobs: Vec<ui.GlassKnobs> = [to_ui_glass_knobs(knobs[0], PANEL_RADIUS, false)]
+        // The window draws the Omarchy colors; the HUD mirrors, and hands back, the user's own glass.
+        let drawn = GlassConfig.to_knobs_for(GlassSlots.shown(slots, g), slots)
+        let radius = if std.os.linux() { slots.corner_radius } else { PANEL_RADIUS }
+        let ui_knobs: Vec<ui.GlassKnobs> = [to_ui_glass_knobs(drawn, radius, false)]
         let _ = ui.WindowHost.set_glass(host.raw, ui_knobs.view_of())
         let _ = switchblade_host.DesktopHost.set_glass_knobs(host.raw, knobs.view_of())
     }
@@ -142,6 +146,13 @@ pub layer Panel.Live: Panel needs { ui.WindowHost, switchblade_host.DesktopHost 
     fn set_ui_scale(host: HostHandle, scale_milli: u64) -> bool {
         if host.raw == 0 { return false }
         ui.WindowHost.set_ui_scale(host.raw, std.num.clamp(scale_milli, 750, 1600)) != 0
+    }
+
+    fn set_ui_font(host: HostHandle, family: str) -> bool {
+        // Linux only: elsewhere face 0 is a libs/ui font slot, and the interface keeps the system's.
+        if host.raw == 0 || !std.os.linux() { return false }
+        let b = std.bytes.of_str(family)
+        ui.WindowHost.font(host.raw, 0, b.view_of(), 0) != 0
     }
 
     fn reload_ui_shaders(host: HostHandle, msl_src: str) -> bool {

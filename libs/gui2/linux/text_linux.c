@@ -1,11 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
 #include "text_linux_atlas.h"
 #include "emoji_linux.h"
+#include "text_linux_family.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include <fontconfig/fontconfig.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -86,13 +86,13 @@ typedef struct {
 typedef struct SbShapedGlyph SbShapedGlyph;
 
 struct Gui2LinuxText {
-    FT_Library      ft;
-    FontSpec        sans_reg, sans_med, sans_semi, sans_bold, mono_reg;
-    FontSpec        sans_ital, sans_med_ital;
-    FontSpec        serif_reg, serif_bold, serif_ital, fallback_reg;
-    char            dyn_fb_paths[DYN_FB_MAX][512];
-    int             dyn_fb_indices[DYN_FB_MAX];
-    uint32_t        dyn_fb_count;
+    FT_Library   ft;
+    SbTextFaces  faces;
+    uint32_t     family_gen;
+    char         dyn_fb_paths[DYN_FB_MAX][512];
+    int          dyn_fb_indices[DYN_FB_MAX];
+    uint32_t     dyn_fb_count;
+
     CpFallbackEntry cp_cache[DYN_FB_CACHE];
     FontSlot        fonts[FONT_SLOTS];
     uint64_t        lru_tick;
@@ -108,26 +108,6 @@ struct Gui2LinuxText {
     uint32_t        shaped_cap;
 };
 
-static bool fc_find(const char *pat_str, FontSpec *out) {
-    FcPattern *pat = FcNameParse((const FcChar8 *)pat_str);
-    if (!pat) return false;
-    FcConfigSubstitute(NULL, pat, FcMatchPattern);
-    FcDefaultSubstitute(pat);
-    FcResult res;
-    FcPattern *m = FcFontMatch(NULL, pat, &res);
-    bool ok = false;
-    if (m) {
-        FcChar8 *file = NULL;
-        if (FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch && file) {
-            snprintf(out->path, sizeof(out->path), "%s", (const char *)file);
-            out->index = sb_text_fc_read_face_index(m);
-            ok = true;
-        }
-        FcPatternDestroy(m);
-    }
-    FcPatternDestroy(pat);
-    return ok;
-}
 
 static float srgb_to_linear(uint8_t c) {
     float x = (float)c / 255.0f;
@@ -151,57 +131,8 @@ Gui2LinuxText *gui2_linux_text_create(void) {
     if (!t) return NULL;
     if (FT_Init_FreeType(&t->ft) != 0) { free(t); return NULL; }
     FcInit();
-    // Check bundled fonts beside the executable (<exe_dir>/fonts/) first so bare Linux installs match macOS out of the box!
-    char exe_dir[512] = { 0 };
-    ssize_t el = readlink("/proc/self/exe", exe_dir, sizeof(exe_dir) - 1);
-    if (el > 0) {
-        exe_dir[el] = 0;
-        char *sl = strrchr(exe_dir, '/');
-        if (sl) *sl = 0;
-    }
-    #define TRY_BUNDLED(dst, fname) ({ \
-        bool _ok = false; \
-        if (exe_dir[0]) { \
-            snprintf((dst).path, sizeof((dst).path), "%s/fonts/%s", exe_dir, (fname)); \
-            if (access((dst).path, R_OK) == 0) { (dst).index = 0; _ok = true; } else (dst).path[0] = 0; \
-        } _ok; })
-    if (!TRY_BUNDLED(t->sans_reg, "Inter-Regular.otf") && !TRY_BUNDLED(t->sans_reg, "Inter-Regular.ttf") &&
-        !fc_find("Inter,sans-serif:weight=regular", &t->sans_reg)) {
-        fc_find("sans-serif:weight=regular", &t->sans_reg);
-    }
-    if (!TRY_BUNDLED(t->sans_med, "Inter-Medium.otf") && !TRY_BUNDLED(t->sans_med, "Inter-Medium.ttf") &&
-        !fc_find("Inter,sans-serif:weight=medium", &t->sans_med)) {
-        t->sans_med = t->sans_reg;
-    }
-    if (!TRY_BUNDLED(t->sans_semi, "Inter-SemiBold.otf") && !TRY_BUNDLED(t->sans_semi, "Inter-SemiBold.ttf") &&
-        !fc_find("Inter,sans-serif:weight=semibold", &t->sans_semi)) {
-        if (!fc_find("Inter,sans-serif:weight=bold", &t->sans_semi)) t->sans_semi = t->sans_reg;
-    }
-    if (!TRY_BUNDLED(t->sans_bold, "Inter-Bold.otf") && !TRY_BUNDLED(t->sans_bold, "Inter-Bold.ttf") &&
-        !fc_find("Inter,sans-serif:weight=bold", &t->sans_bold)) {
-        t->sans_bold = t->sans_semi;
-    }
-    // Include generic monospace in the same pattern: FcFontMatch always succeeds and would
-    // otherwise resolve a missing JetBrains Mono to the proportional sans-serif default.
-    if (!TRY_BUNDLED(t->mono_reg, "JetBrainsMono-Regular.ttf") &&
-        !fc_find("JetBrains Mono,monospace:weight=regular", &t->mono_reg)) {
-        t->mono_reg = t->sans_reg;
-    }
-    if (!TRY_BUNDLED(t->sans_ital, "Inter-Italic.otf") && !TRY_BUNDLED(t->sans_ital, "Inter-Italic.ttf") &&
-        !fc_find("Inter:weight=regular:slant=italic", &t->sans_ital)) {
-        if (!fc_find("sans-serif:weight=regular:slant=italic", &t->sans_ital)) t->sans_ital = t->sans_reg;
-    }
-    if (!TRY_BUNDLED(t->sans_med_ital, "Inter-MediumItalic.otf") && !TRY_BUNDLED(t->sans_med_ital, "Inter-MediumItalic.ttf") &&
-        !fc_find("Inter:weight=medium:slant=italic", &t->sans_med_ital)) {
-        t->sans_med_ital = t->sans_ital;
-    }
-    // Apple's New York is macOS-only; the system serif (Noto Serif, DejaVu Serif) stands in for it.
-    if (!fc_find("serif:weight=regular", &t->serif_reg)) t->serif_reg = t->sans_reg;
-    // Fontconfig answers the nearest weight, so a serif without a semibold resolves to its bold.
-    if (!fc_find("serif:weight=semibold", &t->serif_bold)) t->serif_bold = t->serif_reg;
-    if (!fc_find("serif:weight=regular:slant=italic", &t->serif_ital)) t->serif_ital = t->serif_reg;
-    #undef TRY_BUNDLED
-    if (!fc_find("DejaVu Sans:weight=regular", &t->fallback_reg)) t->fallback_reg = t->sans_reg;
+    t->family_gen = sb_text_faces_load(&t->faces);
+
     // Atlas is allocated lazily on the first rasterized glyph (512x512, doubling up to 2048x2048).
     t->hb_buf = hb_buffer_create();
     t->hb_fb_buf = hb_buffer_create();
@@ -220,15 +151,28 @@ static void text_atlas_reset(Gui2LinuxText *t) {
     t->reset_pending = false;
 }
 
+static void release_fonts(Gui2LinuxText *t) {
+    for (uint32_t i = 0; i < FONT_SLOTS; i++) {
+        if (t->fonts[i].hb_font) hb_font_destroy(t->fonts[i].hb_font);
+        if (t->fonts[i].ft_face) FT_Done_Face(t->fonts[i].ft_face);
+    }
+    memset(t->fonts, 0, sizeof(t->fonts));
+}
+
+// Drop every face, fallback choice and glyph once the family or fontconfig changed. Only between
+// frames: glyphs already emitted for this one point into the atlas.
+static void sync_family(Gui2LinuxText *t) {
+    if (t->family_gen == sb_text_family_gen()) return;
+    release_fonts(t);
+    t->family_gen = sb_text_faces_load(&t->faces);
+    memset(t->cp_cache, 0, sizeof(t->cp_cache));
+    t->dyn_fb_count = 0u;
+    text_atlas_reset(t);
+}
+
 void gui2_linux_text_destroy(Gui2LinuxText *t) {
     if (!t) return;
-    for (uint32_t i = 0; i < FONT_SLOTS; i++) {
-        if (t->fonts[i].used) {
-            if (t->fonts[i].hb_font) hb_font_destroy(t->fonts[i].hb_font);
-            if (t->fonts[i].cairo_face) cairo_font_face_destroy(t->fonts[i].cairo_face);
-            if (t->fonts[i].ft_face) FT_Done_Face(t->fonts[i].ft_face);
-        }
-    }
+    release_fonts(t);
     if (t->hb_fb_buf) hb_buffer_destroy(t->hb_fb_buf);
     if (t->hb_buf) hb_buffer_destroy(t->hb_buf);
     if (t->ft) FT_Done_FreeType(t->ft);
@@ -271,22 +215,19 @@ static FontSlot *get_font_slot(Gui2LinuxText *t, uint16_t size_milli, uint8_t we
         memset(&t->fonts[slot], 0, sizeof(FontSlot));
     }
 
-    const char *path = path_override;
-    int fidx = face_index;
-    if (!fallback) {
-        const FontSpec *spec = &t->sans_reg;
-        if (weight == FACE_MONO) spec = &t->mono_reg;
-        else if (weight == 3u) spec = &t->sans_bold;
-        else if (weight == 2u) spec = &t->sans_semi;
-        else if (weight == 1u || weight == FACE_TABULAR_MEDIUM) spec = &t->sans_med;
-        else if (weight == FACE_ITALIC) spec = &t->sans_ital;
-        else if (weight == FACE_ITALIC_MEDIUM) spec = &t->sans_med_ital;
-        else if (weight == FACE_SERIF) spec = &t->serif_reg;
-        else if (weight == FACE_SERIF_BOLD) spec = &t->serif_bold;
-        else if (weight == FACE_SERIF_ITALIC) spec = &t->serif_ital;
-        path = spec->path;
-        fidx = spec->index;
-    }
+    const SbTextFace *src = &t->faces.sans_reg;
+    if (weight == FACE_MONO) src = &t->faces.mono_reg;
+    else if (weight == 3u) src = &t->faces.sans_bold;
+    else if (weight == 2u) src = &t->faces.sans_semi;
+    else if (weight == 1u || weight == FACE_TABULAR_MEDIUM) src = &t->faces.sans_med;
+    else if (weight == FACE_ITALIC) src = &t->faces.sans_ital;
+    else if (weight == FACE_ITALIC_MEDIUM) src = &t->faces.sans_med_ital;
+    else if (weight == FACE_SERIF) src = &t->faces.serif_reg;
+    else if (weight == FACE_SERIF_BOLD) src = &t->faces.serif_bold;
+    else if (weight == FACE_SERIF_ITALIC) src = &t->faces.serif_ital;
+    const char *path = fallback ? path_override : src->path;
+    int fidx = fallback ? face_index : src->index;
+
 
     FT_Face face = NULL;
     if (FT_New_Face(t->ft, path, (FT_Long)(fidx >= 0 ? fidx : 0), &face) != 0) return NULL;
@@ -330,9 +271,9 @@ static FontSlot *get_font_slot(Gui2LinuxText *t, uint16_t size_milli, uint8_t we
 }
 
 static FontSlot *get_font(Gui2LinuxText *t, uint16_t size_milli, uint8_t weight, float scale, bool fallback) {
-    return get_font_slot(t, size_milli, weight, scale, 255u,
-                         fallback ? t->fallback_reg.path : NULL,
-                         fallback ? t->fallback_reg.index : 0);
+    return get_font_slot(t, size_milli, weight, scale, 255u, fallback ? t->faces.fallback_reg.path : NULL,
+                         fallback ? t->faces.fallback_reg.index : 0);
+
 }
 
 static FontSlot *resolve_dyn_fallback(Gui2LinuxText *t, uint32_t cp, uint16_t size_milli, float scale, FT_UInt *out_gid) {
@@ -495,6 +436,7 @@ static GlyphEntry *raster_glyph(Gui2LinuxText *t, FontSlot *fs, uint32_t gid, ui
 
 bool gui2_linux_text_metrics(Gui2LinuxText *t, uint16_t size_milli, uint8_t face, float scale, float out[4]) {
     if (!t || !size_milli || !out || !(scale > 0.0f) || !isfinite(scale)) return false;
+    sync_family(t);
     FontSlot *f = get_font(t, size_milli, face, scale, false);
     if (!f) return false;
     float ascent = f->ascent_px / scale;
@@ -511,6 +453,7 @@ bool gui2_linux_text_metrics(Gui2LinuxText *t, uint16_t size_milli, uint8_t face
 
 uint64_t gui2_linux_text_measure_milli(Gui2LinuxText *t, const uint8_t *utf8, uint32_t len, uint16_t size_milli, uint8_t weight, float scale) {
     if (!t || !utf8 || len == 0) return 0;
+    sync_family(t);
     FontSlot *fs = get_font(t, size_milli, weight, scale, false);
     if (!fs) return 0;
     FontSlot *fb = get_font(t, size_milli, weight, scale, true);
@@ -557,6 +500,7 @@ uint64_t gui2_linux_text_field_offsets(
         if (bytes[k] > (uint64_t)len || (k > 0 && bytes[k] <= bytes[k - 1])) return 0;
     }
     if (!text_is_uniform_rtl(utf8, len)) return 0;
+    sync_family(t);
     FontSlot *fs = get_font(t, size_milli, weight, scale, false);
     if (!fs) return 0;
     FontSlot *fb = get_font(t, size_milli, weight, scale, true);
@@ -695,6 +639,7 @@ uint32_t gui2_linux_text_shape_runs(
     bool *out_atlas_dirty
 ) {
     if (!t) return 0;
+    if (!overlay_layer && glyph_start == 0) sync_family(t);
     if (!overlay_layer && glyph_start == 0 &&
         (t->reset_pending || (t->atlas_dim >= GUI2_LINUX_GLYPH_ATLAS_DIM &&
                               t->pen_y + t->shelf_h + 96u >= GUI2_LINUX_GLYPH_ATLAS_DIM))) {

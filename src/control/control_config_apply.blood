@@ -105,6 +105,9 @@ priv fn ctl_config_apply_live_effect(mut st: LauncherState, host: HostHandle, id
         ConfigKey.AutoUpdates => st.rt.updater.automatic = st.overrides.auto_updates
         ConfigKey.Appearance => app_sync_appearance(mut st, host)
         ConfigKey.UiScale => if st.is_live() { let _ = host_set_ui_scale(host, ui_scale_milli(st.overrides.ui_scale)) }
+        ConfigKey.UiTheme => app_sync_omarchy(mut st, host)
+        ConfigKey.CornerRadius => app_sync_corner_radius(mut st, host)
+        ConfigKey.FontFamily => app_sync_font_family(mut st, host)
         ConfigKey.DefaultPanel => { st.panel.labs_root_expanded = false; if focused_compact(st) { st.live.strip_sel = .None } }
         ConfigKey.AppIcon | ConfigKey.AppIconThread => {
             let _ = host_apply_app_icon(st.overrides.app_icon, st.overrides.app_icon_blood)

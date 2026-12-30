@@ -133,6 +133,10 @@ pub struct GlassSlots {
     pub read_failed: Vec<bool> = []
     /// True when an existing `glass.tsv` could not be read (blocks saves until reloaded).
     pub config_read_failed: bool = false
+    /// The Omarchy theme laid over whichever glass is picked, while `theme` is set to it (Linux).
+    pub omarchy: OmarchyPalette = OmarchyPalette {}
+    /// `corner_radius_pt` of the setting: the window clamps every corner to it (Linux).
+    pub corner_radius: f32 = PANEL_RADIUS
 }
 
 pub fn GlassSlots.new() -> GlassSlots {

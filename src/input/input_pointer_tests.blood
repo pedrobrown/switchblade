@@ -85,6 +85,7 @@ pub layer CaretPanelSpy: Panel needs { CaretPanelControl } {
     fn origin(host: HostHandle) -> Option<(f32, f32)> { let _ = host; .None }
     fn set_origin(host: HostHandle, x: f32, y: f32) -> bool { let _ = host; let _ = x; let _ = y; false }
     fn set_ui_scale(host: HostHandle, scale_milli: u64) -> bool { let _ = host; let _ = scale_milli; false }
+    fn set_ui_font(host: HostHandle, family: str) -> bool { let _ = host; let _ = family; false }
     fn reload_ui_shaders(host: HostHandle, msl_src: str) -> bool { let _ = host; let _ = msl_src; false }
     fn ui_shader_reload_status(host: HostHandle) -> ShaderReloadStatus { let _ = host; ShaderReloadStatus {} }
     fn measure_pt(host: HostHandle, text: str, size_milli: u64, weight: u64) -> f32 {

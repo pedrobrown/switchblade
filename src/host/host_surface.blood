@@ -497,6 +497,11 @@ priv fn host_set_ui_scale(host: HostHandle, scale_milli: u64) -> bool needs { Pa
     Panel.set_ui_scale(host, scale_milli)
 }
 
+/// Draw the interface in fontconfig family `family` (Linux), or in the bundled font when empty.
+priv fn host_set_ui_font(host: HostHandle, family: str) -> bool needs { Panel } {
+    Panel.set_ui_font(host, family)
+}
+
 /// Queue an off-thread UI Metal shader recompile from spliced MSL source.
 priv fn host_reload_ui_shaders(host: HostHandle, msl_src: str) -> bool needs { Panel } {
     Panel.reload_ui_shaders(host, msl_src)

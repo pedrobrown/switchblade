@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "gui2_linux.h"
 #include "icon_linux_internal.h"
+#include "text_linux_family.h"
 #include "icon_linux_rsvg.h"
 #include <math.h>
 #include <stdio.h>
@@ -609,7 +610,9 @@ void sb_icon_draw_app_tile(cairo_t *cr, const char *path, uint32_t px_w, uint32_
 
     // Crisp centered monogram
     char txt[2] = { glyph, 0 };
-    cairo_select_font_face(cr, "Inter", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    char family[SB_TEXT_FAMILY_MAX + 1u];
+    sb_text_family_drawn(family, sizeof(family));
+    cairo_select_font_face(cr, family, CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(cr, ht * 0.54);
     cairo_text_extents_t ext;
     cairo_text_extents(cr, txt, &ext);

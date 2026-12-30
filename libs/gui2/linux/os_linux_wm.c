@@ -172,6 +172,10 @@ static size_t wm_hypr_request(const char *req, char *out, size_t cap) {
     return n;
 }
 
+size_t gui2_linux_hypr_request(const char *req, char *out, size_t cap) {
+    return wm_hypr_request(req, out, cap);
+}
+
 #define WM_SWAY_RUN_COMMAND 0u
 #define WM_SWAY_GET_TREE    4u
 

@@ -23,15 +23,12 @@ priv fn view_emit_selection_surface(mut vs: LauncherViewState, glass: GlassConfi
 }
 
 /// The selection surface on quad layer bits `extra_flags`: 0 for the base layer, 4 to lift it onto the overlay.
-/// In Light mode, dark ink on frosted white needs higher alpha than Dark mode so keyboard selection always reads
-/// clearly above the 1.65% hover wash.
 priv fn view_emit_selection_surface_on(mut vs: LauncherViewState, glass: GlassConfig, rect: ui.Rect, radius: f32, clip: ui.Rect, extra_flags: u32) {
-    let (fill, rim, glow_s, wash_s) = selection_pill_colors(vs.th, glass)
+    let ink = selection_ink(vs.th, glass)
     view_glass_quad(
-        mut vs, rect, clip, 3, extra_flags, radius, RULE_W, 5.0, glow_s, 0.0,
-        view_faded(vs, fill),
-        view_faded(vs, rim),
-        sheen: 0.80, corner: 0.25, gradient: wash_s,
+        mut vs, rect, clip, 3, extra_flags, radius, RULE_W, 5.0, ink.glow, 0.0,
+        view_faded(vs, ink.fill), view_faded(vs, ink.rim),
+        sheen: 0.80, corner: 0.25, gradient: ink.wash,
     )
 }
 
